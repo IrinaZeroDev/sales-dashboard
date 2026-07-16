@@ -1,0 +1,720 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Дашборд продаж — демо</title>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: Inter, -apple-system, Segoe UI, Arial, sans-serif;
+         background:#f7f8fa; color:#1f2933; }
+  .wrap { display:flex; gap:16px; padding:20px; align-items:flex-start; }
+  .sidebar { width:240px; flex:0 0 240px; background:#fff; border:1px solid #eef0f3;
+             border-radius:12px; padding:16px; box-shadow:0 1px 3px rgba(0,0,0,.05); }
+  .sidebar h3 { margin:0 0 12px; font-size:15px; }
+  .field { margin-top:14px; }
+  .field > label { display:block; font-size:12px; font-weight:600; color:#374151; margin-bottom:4px; }
+  .checks { max-height:120px; overflow:auto; border:1px solid #e5e7eb; border-radius:6px; padding:6px; }
+  .checks label { display:block; font-size:12px; padding:2px 0; cursor:pointer; }
+  input[type=date] { width:100%; padding:5px; border:1px solid #d1d5db; border-radius:6px; font-size:12px; }
+  .btns { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; }
+  .btns button, .reset { font-size:11px; padding:5px 8px; border:1px solid #d1d5db;
+        border-radius:6px; background:#fff; cursor:pointer; }
+  .btns button:hover, .reset:hover { background:#f3f4f6; }
+  .radio { font-size:12px; }
+  .radio label { margin-right:10px; }
+  .main { flex:1; min-width:0; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-bottom:12px; }
+  .kpi { background:#fff; border:1px solid #eef0f3; border-radius:12px; padding:16px 18px;
+         box-shadow:0 1px 3px rgba(0,0,0,.05); }
+  .kpi .t { color:#6b7280; font-size:13px; margin-bottom:6px; }
+  .kpi .v { font-size:26px; font-weight:700; }
+  .kpi .d { margin-top:6px; font-size:13px; font-weight:600; }
+  .up { color:#16a34a; } .down { color:#dc2626; } .na { color:#9ca3af; }
+  .chart { background:#fff; border:1px solid #eef0f3; border-radius:12px; padding:8px;
+           box-shadow:0 1px 3px rgba(0,0,0,.05); margin-bottom:12px; }
+  h1 { font-size:22px; margin:0; }
+  .sub { color:#6b7280; font-size:13px; }
+  .loading { padding:40px; text-align:center; color:#6b7280; }
+  .note { background:#fff; border:1px solid #eef0f3; border-radius:12px; padding:10px 16px;
+          margin-bottom:12px; font-size:12.5px; color:#6b7280; line-height:1.5; }
+  .note b { color:#374151; }
+  .insights { background:#fff; border:1px solid #eef0f3; border-radius:12px; padding:16px 18px;
+              box-shadow:0 1px 3px rgba(0,0,0,.05); }
+  .insights h4 { margin:0 0 10px; font-size:15px; color:#1f2933; }
+  .insights ul { margin:0; padding-left:18px; }
+  .insights li { margin-bottom:7px; font-size:13px; line-height:1.45; color:#374151; }
+  .filterHint { font-size:11px; color:#9ca3af; margin-bottom:10px; line-height:1.4; }
+</style>
+</head>
+<body>
+<div style="padding:20px 20px 0;">
+  <h1>Дашборд продаж</h1>
+  <div class="sub" id="rangeLabel">Загрузка…</div>
+</div>
+<div class="wrap">
+  <script src="data.js"></script>
+  <div class="sidebar">
+    <h3>Фильтры</h3>
+    <div class="filterHint">Все фильтры ниже применяются одновременно к KPI-карточкам, всем графикам и блоку выводов.</div>
+    <div class="field">
+      <label>Период</label>
+      <input type="date" id="dateFrom">
+      <input type="date" id="dateTo" style="margin-top:4px;">
+      <div class="btns">
+        <button data-preset="month">Посл. месяц</button>
+        <button data-preset="quarter">Посл. квартал</button>
+        <button data-preset="year">Весь год</button>
+      </div>
+    </div>
+    <div class="field"><label>Регион</label><div class="checks" id="regions"></div></div>
+    <div class="field"><label>Категория продукта</label><div class="checks" id="categories"></div></div>
+    <div class="field"><label>Сегмент клиента (RFM)</label><div class="checks" id="segmentChecks"></div></div>
+    <div class="field"><label>Тип клиента</label><div class="checks" id="ctypes"></div></div>
+    <div class="field"><label>Гранулярность тренда</label>
+      <div class="radio" id="gran">
+        <label><input type="radio" name="gran" value="День">День</label>
+        <label><input type="radio" name="gran" value="Неделя">Неделя</label>
+        <label><input type="radio" name="gran" value="Месяц" checked>Месяц</label>
+      </div>
+    </div>
+    <div class="field"><label>Учитывать аномалии</label>
+      <div class="radio" id="outl">
+        <label><input type="radio" name="outl" value="yes" checked>Да</label>
+        <label><input type="radio" name="outl" value="no">Нет (только норма)</label>
+      </div>
+    </div>
+    <div class="field"><button class="reset" id="reset">Сбросить фильтры</button></div>
+  </div>
+  <div class="main">
+    <div class="note" id="kpiNote"></div>
+    <div class="kpis" id="kpis"><div class="loading">Загрузка данных…</div></div>
+    <div class="chart" id="trend" style="height:340px;"></div>
+    <div class="chart" id="region" style="height:360px;"></div>
+    <div class="chart" id="heatmap" style="height:380px;"></div>
+    <div class="chart" id="topprod" style="height:380px;"></div>
+    <div class="chart" id="segments" style="height:320px;"></div>
+    <div class="insights" id="insights"></div>
+  </div>
+</div>
+
+<script>
+const ACCENT="#2563eb", RED="#dc2626";
+const ABC={A:"#16a34a",B:"#f59e0b",C:"#9ca3af"};
+const SEG_ORDER=["VIP","Постоянные","Спящие","Уходящие"];
+const CAT_SHORT={"Электроника":"Электроника","Бытовая техника":"Быт. техника",
+  "Компьютеры и комплектующие":"Компьютеры","Аксессуары":"Аксессуары","Не определено":"Н/о"};
+
+// --- данные ---
+const RAW = window.SALES_DATA || [];
+const DATA = RAW.map(r => ({
+  order_id:r.order_id, date:new Date(r.order_date+"T00:00:00"),
+  region:r.region, category:r.category, product_name:r.product_name,
+  abc_class:r.abc_class, client_segment:r.client_segment||"Не определено",
+  client_type:r.client_type, quantity:+r.quantity, revenue:+r.revenue,
+  margin:+r.margin, is_outlier:+r.is_outlier
+}));
+DATA.sort((a,b)=>a.date-b.date);
+const MIN_D = DATA[0].date, MAX_D = DATA[DATA.length-1].date;
+document.getElementById("rangeLabel").textContent =
+  "Период данных: "+fmtD(MIN_D)+" — "+fmtD(MAX_D);
+
+document.getElementById("kpiNote").innerHTML =
+  "<b>О показателях:</b> все KPI и графики считаются напрямую из полей CSV (revenue, margin, order_id, quantity) без домысливания. " +
+  "Показатели «Выполнение плана» и «Конверсия» в дашборд не включены: в источнике нет план-фактовых значений выручки и данных о посещениях/лидах " +
+  "(зафиксированы только оформленные заказы) — считать их означало бы придумывать данные. Формулы всех показателей — в файле " +
+  "«Описание методов аналитики и визуализации».";
+
+const REGIONS = unique("region").sort();
+const CATEGORIES = unique("category").sort();
+const SEGMENTS = unique("client_segment").filter(x=>x && x!=="Не определено");
+const CTYPES = unique("client_type").sort();
+
+function unique(f){ return [...new Set(DATA.map(r=>r[f]))]; }
+
+// --- состояние фильтров ---
+const F = { from:null, to:null, regions:new Set(), categories:new Set(),
+            segments:new Set(), ctypes:new Set(), gran:"Месяц", outliers:"yes" };
+
+// --- форматирование ---
+function fmtMoney(x){
+  x=Math.round(x);
+  if(x>=1e9) return (x/1e9).toFixed(2)+" млрд ₽";
+  if(x>=1e6) return (x/1e6).toFixed(2)+" млн ₽";
+  if(x>=1e3) return (x/1e3).toFixed(0)+" тыс ₽";
+  return x.toLocaleString("ru-RU")+" ₽";
+}
+function fmtInt(x){ return Math.round(x).toLocaleString("ru-RU"); }
+function fmtD(d){ return d.toLocaleDateString("ru-RU"); }
+function fmtMoneyShort(x){ return Math.round(x).toLocaleString("ru-RU"); }
+
+// --- утилиты дат ---
+function startOfDay(d){ const x=new Date(d); x.setHours(0,0,0,0); return x; }
+function mondayOf(d){ const x=startOfDay(d); const day=(x.getDay()+6)%7; x.setDate(x.getDate()-day); return x; }
+function firstOfMonth(d){ return new Date(d.getFullYear(), d.getMonth(), 1); }
+function bucketOf(d,g){ if(g==="День")return startOfDay(d); if(g==="Неделя")return mondayOf(d); return firstOfMonth(d); }
+function addDays(d,n){ const x=new Date(d); x.setDate(x.getDate()+n); return x; }
+
+// --- фильтрация ---
+function inSet(s,v){ return s.size===0 || s.has(v); }
+function filterRows(from,to){
+  return DATA.filter(r =>
+    r.date>=from && r.date<=to &&
+    inSet(F.regions, r.region) && inSet(F.categories, r.category) &&
+    inSet(F.segments, r.client_segment) && inSet(F.ctypes, r.client_type) &&
+    (F.outliers==="yes" || r.is_outlier===0)
+  );
+}
+function prevWindow(from){
+  const len=Math.round((F.to-F.from)/86400000)+1;
+  const pe=addDays(from,-1); const ps=addDays(pe,-(len-1));
+  return [ps, pe];
+}
+
+// --- KPI ---
+// Рассчитываются только показатели, обеспеченные полями исходного CSV
+// (revenue, margin, order_id). «Выполнение плана» и «Конверсия» не входят
+// в набор, т.к. в данных нет план-факта по выручке и данных о лидах/визитах.
+function renderKPIs(cur, prev){
+  const rev=cur.reduce((s,r)=>s+r.revenue,0);
+  const mar=cur.reduce((s,r)=>s+r.margin,0);
+  const ord=new Set(cur.map(r=>r.order_id)).size;
+  const chk= ord? rev/ord : 0;
+  const marginality = rev? mar/rev*100 : null;
+  const revp=prev.reduce((s,r)=>s+r.revenue,0);
+  const marp=prev.reduce((s,r)=>s+r.margin,0);
+  const ordp=new Set(prev.map(r=>r.order_id)).size;
+  const chkp= ordp? revp/ordp : 0;
+  const marginalityP = revp? marp/revp*100 : null;
+  const d=(c,p)=> p? (c-p)/p*100 : null;
+  const card=(t,v,delta)=>{
+    let ds,cls;
+    if(delta===null){ ds="—"; cls="na"; }
+    else { cls=delta>=0?"up":"down"; ds=(delta>=0?"▲ ":"▼ ")+delta.toFixed(1)+"% к пред. периоду"; }
+    return `<div class="kpi"><div class="t">${t}</div><div class="v">${v}</div><div class="d ${cls}">${ds}</div></div>`;
+  };
+  const cardPP=(t,v,deltaPP)=>{
+    let ds,cls;
+    if(deltaPP===null){ ds="—"; cls="na"; }
+    else { cls=deltaPP>=0?"up":"down"; ds=(deltaPP>=0?"▲ +":"▼ ")+deltaPP.toFixed(1)+" п.п. к пред. периоду"; }
+    return `<div class="kpi"><div class="t">${t}</div><div class="v">${v}</div><div class="d ${cls}">${ds}</div></div>`;
+  };
+  document.getElementById("kpis").innerHTML =
+    card("Объём продаж", fmtMoney(rev), d(rev,revp)) +
+    card("Прибыль (маржа)", fmtMoney(mar), d(mar,marp)) +
+    cardPP("Маржинальность", marginality===null?"—":marginality.toFixed(1)+"%",
+      (marginality===null||marginalityP===null)?null:marginality-marginalityP) +
+    card("Заказы", fmtInt(ord), d(ord,ordp)) +
+    card("Средний чек", fmtMoney(chk), d(chk,chkp));
+}
+
+// --- графики ---
+const layout=(title)=>({title,template:"plotly_white",margin:{t:45,b:30,l:50,r:20},font:{size:12}});
+function drawTrend(rows){
+  const m={};
+  rows.forEach(r=>{ const k=bucketOf(r.date,F.gran).getTime(); m[k]=(m[k]||0)+r.revenue; });
+  const xs=Object.keys(m).map(Number).sort((a,b)=>a-b);
+  const ys=xs.map(k=>m[k]);
+  let traces=[{x:xs.map(k=>new Date(k)),y:ys,mode:"lines+markers",line:{color:ACCENT,width:2.5},
+    marker:{size:5},fill:"tozeroy",fillcolor:"rgba(37,99,235,.08)",name:"Выручка"}];
+  if(F.gran==="День"){
+    const out=rows.filter(r=>r.is_outlier===1);
+    if(out.length) traces.push({x:out.map(r=>r.date),y:out.map(r=>r.revenue),mode:"markers",
+      marker:{color:RED,size:5,symbol:"x",opacity:.55},name:"Аномалия"});
+  }
+  Plotly.react("trend",traces,{...layout("Динамика выручки"),showlegend:false,
+    hovermode:"x unified",height:320,yaxis:{title:"Выручка, ₽"}},{displayModeBar:false});
+}
+function drawRegion(rows){
+  const m={}; rows.forEach(r=>{ m[r.region]=(m[r.region]||0)+r.revenue; });
+  const items=Object.entries(m).sort((a,b)=>a[1]-b[1]);
+  Plotly.react("region",[{type:"bar",orientation:"h",
+    x:items.map(i=>i[1]), y:items.map(i=>i[0]),
+    text:items.map(i=>fmtMoneyShort(i[1])), textposition:"outside",
+    marker:{color:items.map(i=>i[1]),colorscale:"Blues"},
+    textfont:{size:9}
+  }],{...layout("Выручка по регионам"),coloraxis:{showscale:false},
+    xaxis:{showticklabels:false,range:[0,Math.max(...items.map(i=>i[1]),1)*1.12]},
+    yaxis:{tickfont:{size:9}},margin:{t:45,b:30,l:210,r:20},height:340},{displayModeBar:false});
+}
+function drawHeatmap(rows){
+  const regs=[...new Set(rows.map(r=>r.region))].sort();
+  const cats=[...new Set(rows.map(r=>r.category))].sort();
+  const z=regs.map(rg=>cats.map(c=>rows.filter(r=>r.region===rg&&r.category===c).reduce((s,r)=>s+r.revenue,0)));
+  Plotly.react("heatmap",[{type:"heatmap",x:cats.map(c=>CAT_SHORT[c]||c),y:regs,z:z,
+    colorscale:"Blues",hovertemplate:"Регион: %{y}<br>Категория: %{x}<br>Выручка: %{z:,.0f}<extra></extra>"
+  }],{...layout("Выручка: регион × категория"),margin:{t:45,b:60,l:170,r:20},
+    xaxis:{tickangle:0,tickfont:{size:10}},yaxis:{tickfont:{size:8}},height:360},{displayModeBar:false});
+}
+function drawTop(rows){
+  const m={}; rows.forEach(r=>{ const k=r.product_name; if(!m[k])m[k]={rev:0,abc:r.abc_class}; m[k].rev+=r.revenue; });
+  const items=Object.entries(m).sort((a,b)=>b[1].rev-a[1].rev).slice(0,12)
+    .map(([name,v])=>({name,short:name.length<=28?name:name.slice(0,27)+"…",rev:v.rev,abc:v.abc}));
+  items.reverse();
+  Plotly.react("topprod",[{type:"bar",orientation:"h",
+    x:items.map(i=>i.rev), y:items.map(i=>i.short),
+    marker:{color:items.map(i=>ABC[i.abc]||"#9ca3af")},
+    text:items.map(i=>fmtMoneyShort(i.rev)),textposition:"outside",textfont:{size:9}
+  }],{...layout("Топ-12 продуктов"),showlegend:false,
+    xaxis:{showticklabels:false},yaxis:{tickfont:{size:9},automargin:true},
+    margin:{t:45,b:30,l:185,r:20},height:360},{displayModeBar:false});
+}
+function drawSegments(rows){
+  const m={}; rows.forEach(r=>{ const s=r.client_segment; m[s]=(m[s]||0)+r.revenue; });
+  const xs=SEG_ORDER.filter(s=>m[s]!==undefined), ys=xs.map(s=>m[s]);
+  Plotly.react("segments",[{type:"bar",x:xs,y:ys,
+    text:ys.map(v=>fmtMoneyShort(v)),textposition:"auto",textfont:{size:10},
+    marker:{color:xs.map((_,i)=>["#4e79a7","#59a14f","#f28e2b","#e15759"][i%4])}
+  }],{...layout("Выручка по сегментам"),showlegend:false,
+    xaxis:{tickfont:{size:11}},yaxis:{showticklabels:false},margin:{t:55,b:40,l:50,r:20},height:300},{displayModeBar:false});
+}
+
+// --- краткие управленческие выводы (считаются из текущей выборки, ничего не додумывается) ---
+function renderInsights(cur, prev){
+  const el = document.getElementById("insights");
+  if(!cur.length){
+    el.innerHTML = "<h4>Краткие управленческие выводы</h4><p>Нет данных за выбранный период и заданные фильтры.</p>";
+    return;
+  }
+  const rev = cur.reduce((s,r)=>s+r.revenue,0);
+  const revp = prev.reduce((s,r)=>s+r.revenue,0);
+  const trendPct = revp? (rev-revp)/revp*100 : null;
+
+  const byRegion={}; cur.forEach(r=>{ byRegion[r.region]=(byRegion[r.region]||0)+r.revenue; });
+  const regionEntries=Object.entries(byRegion).sort((a,b)=>b[1]-a[1]);
+
+  const byCat={}; cur.forEach(r=>{ byCat[r.category]=(byCat[r.category]||0)+r.revenue; });
+  const catEntries=Object.entries(byCat).sort((a,b)=>b[1]-a[1]);
+
+  const byProd={}; cur.forEach(r=>{ byProd[r.product_name]=(byProd[r.product_name]||0)+r.revenue; });
+  const prodEntries=Object.entries(byProd).sort((a,b)=>b[1]-a[1]);
+
+  const bySeg={}; cur.forEach(r=>{ if(r.client_segment&&r.client_segment!=="Не определено") bySeg[r.client_segment]=(bySeg[r.client_segment]||0)+r.revenue; });
+  const segEntries=Object.entries(bySeg).sort((a,b)=>b[1]-a[1]);
+
+  const outliers = cur.filter(r=>r.is_outlier===1);
+  const outlierRevenue = outliers.reduce((s,r)=>s+r.revenue,0);
+
+  const items=[];
+  items.push(trendPct===null
+    ? `Выручка за период: ${fmtMoney(rev)}. Сравнение с предыдущим периодом недоступно — нет данных до начала диапазона.`
+    : `Выручка ${trendPct>=0?"выросла":"снизилась"} на ${Math.abs(trendPct).toFixed(1)}% к предыдущему периоду такой же длительности (${fmtMoney(rev)} против ${fmtMoney(revp)}).`);
+  if(regionEntries.length>1){
+    const top=regionEntries[0], bottom=regionEntries[regionEntries.length-1];
+    items.push(`Лидер по выручке среди регионов — «${top[0]}» (${fmtMoney(top[1])}); наименьший вклад — «${bottom[0]}» (${fmtMoney(bottom[1])}).`);
+  } else if(regionEntries.length===1){
+    items.push(`В выборке представлен один регион — «${regionEntries[0][0]}».`);
+  }
+  if(catEntries.length){
+    const top=catEntries[0], share = rev? top[1]/rev*100 : 0;
+    items.push(`Основная категория по выручке — «${top[0]}»: ${share.toFixed(1)}% от общего объёма за период.`);
+  }
+  if(prodEntries.length){
+    items.push(`Товар с наибольшей выручкой — «${prodEntries[0][0]}» (${fmtMoney(prodEntries[0][1])}).`);
+  }
+  if(segEntries.length){
+    items.push(`Среди клиентских сегментов (RFM) больше всего выручки приносит сегмент «${segEntries[0][0]}».`);
+  }
+  items.push(outliers.length
+    ? `Обнаружено аномальных заказов: ${outliers.length} (совокупная выручка ${fmtMoney(outlierRevenue)}). Причины отклонений в данных не зафиксированы — требуется ручная проверка, автоматически они не исключены.`
+    : `Аномальных заказов в выбранном периоде и фильтрах не обнаружено.`);
+
+  el.innerHTML = `<h4>Краткие управленческие выводы</h4><ul>${items.map(i=>`<li>${i}</li>`).join("")}</ul>`;
+}
+
+// --- главный рендер ---
+function render(){
+  const from=startOfDay(F.from), to=startOfDay(F.to); to.setHours(23,59,59);
+  const cur=filterRows(from,to);
+  const [ps,pe]=prevWindow(from);
+  const prev=filterRows(startOfDay(ps), new Date(pe.getTime()+86399000));
+  renderKPIs(cur,prev);
+  drawTrend(cur); drawRegion(cur); drawHeatmap(cur); drawTop(cur); drawSegments(cur);
+  renderInsights(cur,prev);
+}
+
+// --- UI: чекбоксы ---
+function makeChecks(id, options, set){
+  const el=document.getElementById(id);
+  el.innerHTML=options.map(v=>`<label><input type="checkbox" value="${v}"> ${v}</label>`).join("");
+  el.querySelectorAll("input").forEach(cb=>cb.addEventListener("change",()=>{
+    if(cb.checked) set.add(cb.value); else set.delete(cb.value);
+    render();
+  }));
+}
+makeChecks("regions",REGIONS,F.regions);
+makeChecks("categories",CATEGORIES,F.categories);
+makeChecks("segmentChecks",SEGMENTS,F.segments);
+makeChecks("ctypes",CTYPES,F.ctypes);
+
+// --- UI: даты ---
+const df=document.getElementById("dateFrom"), dt=document.getElementById("dateTo");
+df.min=dt.min=fmtISO(MIN_D); df.max=dt.max=fmtISO(MAX_D);
+df.value=fmtISO(addDays(MAX_D,-183)); dt.value=fmtISO(MAX_D);
+F.from=new Date(df.value); F.to=new Date(dt.value);
+[df,dt].forEach(inp=>inp.addEventListener("change",()=>{
+  F.from=new Date(df.value); F.to=new Date(dt.value); render();
+}));
+function fmtISO(d){ return d.toISOString().slice(0,10); }
+
+// --- пресеты ---
+document.querySelectorAll("[data-preset]").forEach(b=>b.addEventListener("click",()=>{
+  if(b.dataset.preset==="month") F.from=addDays(MAX_D,-30);
+  else if(b.dataset.preset==="quarter") F.from=addDays(MAX_D,-90);
+  else F.from=new Date(MIN_D);
+  F.to=new Date(MAX_D);
+  df.value=fmtISO(F.from); dt.value=fmtISO(F.to); render();
+}));
+
+// --- гранулярность / аномалии ---
+document.getElementById("gran").addEventListener("change",e=>{
+  if(e.target.name==="gran"){ F.gran=e.target.value; render(); }
+});
+document.getElementById("outl").addEventListener("change",e=>{
+  if(e.target.name==="outl"){ F.outliers=e.target.value; render(); }
+});
+
+// --- сброс ---
+document.getElementById("reset").addEventListener("click",()=>{
+  F.regions.clear();F.categories.clear();F.segments.clear();F.ctypes.clear();
+  F.outliers="yes";F.gran="Месяц";
+  document.querySelectorAll(".checks input").forEach(cb=>cb.checked=false);
+  document.querySelector('input[name="gran"][value="Месяц"]').checked=true;
+  document.querySelector('input[name="outl"][value="yes"]').checked=true;
+  F.from=addDays(MAX_D,-183); F.to=new Date(MAX_D);
+  df.value=fmtISO(F.from); dt.value=fmtISO(F.to); render();
+});
+
+render();
+</script>
+<script data-pplx-inline-edit>
+(function () {
+  if (window === window.top) return;
+
+  const allowedParentOrigins = ["https://www.perplexity.ai","https://perplexity.ai","https://testing.perplexity.ai","https://staging.perplexity.ai","https://*.preview.i.perplexity.ai","http://localhost:3000","http://127.0.0.1:3000","http://localhost:5173","http://127.0.0.1:5173"];
+  const MAX_FONT_BYTES = 500 * 1024;
+  const MAX_TOTAL_FONT_BYTES = 2 * 1024 * 1024;
+  let scrollForwarding = false;
+  let scrollRaf = 0;
+  let trustedTopOrigin = null;
+
+  // Allow entries like "https://*.preview.i.perplexity.ai" — the wildcard
+  // matches a single DNS label (no dots), so "https://*.foo" cannot stretch
+  // across multiple labels.
+  function matchesAllowedOrigin(origin) {
+    if (!origin) return false;
+    for (const entry of allowedParentOrigins) {
+      if (!entry.includes("*")) {
+        if (entry === origin) return true;
+        continue;
+      }
+      const pattern = new RegExp(
+        "^" +
+          entry.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^.]+") +
+          "$",
+      );
+      if (pattern.test(origin)) return true;
+    }
+    return false;
+  }
+
+  // Trust decision: when the sender is same-origin-visible (event.origin is a
+  // real origin like https://www.perplexity.ai) we trust event.origin directly.
+  // When event.origin is "null" (opaque broker srcdoc), we fall back to the
+  // broker's stamped `parentOrigin` to identify the top window. The fallback
+  // is claim-only — we rely on the browser's native `targetOrigin` enforcement
+  // on the response path (see postToTrustedTop) to ensure replies can't be
+  // delivered to anyone but the actual top window of that claimed origin.
+  function getTrustedParentOrigin(event) {
+    const forwardedParentOrigin =
+      typeof event.data.parentOrigin === "string" ? event.data.parentOrigin : null;
+    const parentOrigin = event.origin === "null" ? forwardedParentOrigin : event.origin;
+    return matchesAllowedOrigin(parentOrigin) ? parentOrigin : null;
+  }
+
+  // All responses go to window.top with targetOrigin = the allowlisted origin.
+  // An attacker that iframes us inside their own null-origin broker can claim
+  // any parentOrigin they like, but the browser will drop the reply whenever
+  // the real top's origin doesn't match — so the screenshot never leaves.
+  function postToTrustedTop(message) {
+    if (!trustedTopOrigin) return;
+    try {
+      window.top.postMessage(message, trustedTopOrigin);
+    } catch (_error) {}
+  }
+
+  function inlineAll(original, clone) {
+    if (original.nodeType !== 1 || clone.nodeType !== 1) return;
+
+    try {
+      const computedStyle = getComputedStyle(original);
+      // cssText on a computed style is the serialized declaration in modern
+      // Chromium/Safari — a single read beats enumerating ~400 longhand
+      // properties. Firefox returns "" here, so we fall back on empty.
+      const serialized = computedStyle.cssText;
+      if (serialized) {
+        clone.style.cssText = serialized;
+      } else {
+        const parts = new Array(computedStyle.length);
+        for (let index = 0; index < computedStyle.length; index += 1) {
+          const property = computedStyle[index];
+          parts[index] = `${property}:${computedStyle.getPropertyValue(property)};`;
+        }
+        clone.style.cssText = parts.join("");
+      }
+    } catch (_error) {}
+
+    const originalChildren = original.children;
+    const clonedChildren = clone.children;
+    for (
+      let index = 0;
+      index < originalChildren.length && index < clonedChildren.length;
+      index += 1
+    ) {
+      inlineAll(originalChildren[index], clonedChildren[index]);
+    }
+  }
+
+  function extractFontUrl(srcValue) {
+    const matches = [
+      ...srcValue.matchAll(
+        /url\(["']?([^"')]+)["']?\)(?:\s*format\(["']?([^"')]+)["']?\))?/gi,
+      ),
+    ];
+    if (matches.length === 0) return null;
+    const woff2 = matches.find((m) => m[2] && m[2].toLowerCase().includes("woff2"));
+    if (woff2) return woff2[1];
+    const woff = matches.find((m) => m[2] && m[2].toLowerCase().includes("woff"));
+    if (woff) return woff[1];
+    return matches[0][1];
+  }
+
+  // Cache resolved font URL -> data URI across captures. Fonts on a page
+  // essentially never change, and a batch run emits multiple captures back to
+  // back — without this we'd refetch + re-base64 every time.
+  const fontDataUriCache = new Map();
+  const SRC_DECLARATION_RE = /src\s*:\s*[^;}]+/i;
+
+  async function fetchAsDataUri(url) {
+    if (fontDataUriCache.has(url)) return fontDataUriCache.get(url);
+    let dataUri = null;
+    try {
+      const response = await fetch(url, { mode: "cors", credentials: "omit" });
+      if (response.ok) {
+        const blob = await response.blob();
+        if (blob.size <= MAX_FONT_BYTES) {
+          dataUri = await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onloadend = () =>
+              resolve(typeof reader.result === "string" ? reader.result : null);
+            reader.onerror = () => resolve(null);
+            reader.readAsDataURL(blob);
+          });
+        }
+      }
+    } catch (_error) {
+      dataUri = null;
+    }
+    fontDataUriCache.set(url, dataUri);
+    return dataUri;
+  }
+
+  function collectFontFaceRuleTexts() {
+    const rules = [];
+    for (const sheet of document.styleSheets) {
+      let cssRules;
+      try {
+        cssRules = sheet.cssRules;
+      } catch (_error) {
+        continue;
+      }
+      if (!cssRules) continue;
+      for (const rule of cssRules) {
+        const cssText = rule.cssText || "";
+        if (cssText.startsWith("@font-face")) rules.push(cssText);
+      }
+    }
+    return rules;
+  }
+
+  async function buildInlinedFontCss() {
+    const ruleTexts = collectFontFaceRuleTexts();
+    if (ruleTexts.length === 0) return null;
+
+    const resolved = ruleTexts.map((cssText) => {
+      if (!SRC_DECLARATION_RE.test(cssText)) return null;
+      const srcMatch = cssText.match(/src\s*:\s*([^;}]+)[;}]/i);
+      if (!srcMatch) return null;
+      const url = extractFontUrl(srcMatch[1]);
+      if (!url) return null;
+      try {
+        return { cssText, url: new URL(url, document.baseURI).href };
+      } catch (_error) {
+        return null;
+      }
+    });
+
+    const dataUris = await Promise.all(
+      resolved.map((entry) => (entry ? fetchAsDataUri(entry.url) : Promise.resolve(null))),
+    );
+
+    const inlined = [];
+    let totalBytes = 0;
+    for (let index = 0; index < resolved.length; index += 1) {
+      const entry = resolved[index];
+      const dataUri = dataUris[index];
+      if (!entry || !dataUri) continue;
+      const approxBytes = dataUri.length * 0.75;
+      if (totalBytes + approxBytes > MAX_TOTAL_FONT_BYTES) break;
+      totalBytes += approxBytes;
+      inlined.push(entry.cssText.replace(SRC_DECLARATION_RE, `src: url("${dataUri}")`));
+    }
+    return inlined.length > 0 ? inlined.join("\n") : null;
+  }
+
+  function stripExternal(clone) {
+    const images = clone.querySelectorAll("img");
+    for (let index = 0; index < images.length; index += 1) {
+      const src = images[index].getAttribute("src");
+      if (src && !src.startsWith("data:")) images[index].removeAttribute("src");
+    }
+
+    const elements = clone.querySelectorAll("*");
+    for (let index = 0; index < elements.length; index += 1) {
+      const style = elements[index].style.cssText;
+      if (style && style.includes("url(")) {
+        elements[index].style.cssText = style.replace(
+          /url\(["']?(?!data:)[^)"']*["']?\)/gi,
+          "none",
+        );
+      }
+    }
+  }
+
+  function emitScroll() {
+    scrollRaf = 0;
+    if (!scrollForwarding) return;
+    postToTrustedTop({
+      type: "INLINE_EDIT_SCROLL",
+      scrollX: window.scrollX,
+      scrollY: window.scrollY,
+    });
+  }
+
+  window.addEventListener(
+    "scroll",
+    function () {
+      if (!scrollForwarding || scrollRaf) return;
+      scrollRaf = requestAnimationFrame(emitScroll);
+    },
+    { passive: true, capture: true },
+  );
+
+  async function handleCaptureRequest(event) {
+    const requestId = event.data.requestId;
+    const scrollX = window.scrollX;
+    const scrollY = window.scrollY;
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+
+    function postResult(dataUrl) {
+      postToTrustedTop({
+        type: "INLINE_EDIT_SCREENSHOT_RESULT",
+        requestId,
+        dataUrl,
+        scrollX,
+        scrollY,
+      });
+    }
+
+    try {
+      // Wait for any pending web fonts to resolve so both inline metrics and
+      // the @font-face inlining below see the same loaded faces.
+      if (document.fonts && document.fonts.ready) {
+        try {
+          await document.fonts.ready;
+        } catch (_error) {}
+      }
+
+      const clone = document.documentElement.cloneNode(true);
+      inlineAll(document.documentElement, clone);
+
+      const removedNodes = clone.querySelectorAll("script,link[rel=\"stylesheet\"],style");
+      for (let index = 0; index < removedNodes.length; index += 1) {
+        removedNodes[index].remove();
+      }
+
+      stripExternal(clone);
+
+      // Re-embed web fonts as data-URI @font-face rules so the SVG rasterizer
+      // can resolve them — external font URLs aren't fetched during
+      // foreignObject rendering, which would otherwise force a fallback face
+      // and change text metrics.
+      const inlinedFontCss = await buildInlinedFontCss();
+      if (inlinedFontCss) {
+        const styleEl = document.createElement("style");
+        styleEl.textContent = inlinedFontCss;
+        const head = clone.querySelector("head");
+        if (head) head.appendChild(styleEl);
+        else clone.insertBefore(styleEl, clone.firstChild);
+      }
+
+      const html = new XMLSerializer().serializeToString(clone);
+      const svg =
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">` +
+        '<foreignObject width="100%" height="100%">' +
+        `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${width}px;height:${height}px;overflow:hidden">` +
+        `<div style="position:relative;left:-${scrollX}px;top:-${scrollY}px">` +
+        html +
+        "</div></div></foreignObject></svg>";
+      const svgUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+      const image = new Image();
+      image.onload = function () {
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        canvas.getContext("2d").drawImage(image, 0, 0);
+        postResult(canvas.toDataURL("image/png"));
+      };
+      image.onerror = function () {
+        postResult(null);
+      };
+      image.src = svgUrl;
+    } catch (_error) {
+      postResult(null);
+    }
+  }
+
+  window.addEventListener("message", function (event) {
+    if (!event.data) return;
+    // Only accept messages from the direct parent frame. Blocks sibling /
+    // unrelated-window postMessage senders that could otherwise reach us.
+    if (event.source !== window.parent) return;
+
+    const trustedParentOrigin = getTrustedParentOrigin(event);
+    if (!trustedParentOrigin) return;
+    trustedTopOrigin = trustedParentOrigin;
+
+    if (event.data.type === "INLINE_EDIT_SCROLL_START") {
+      scrollForwarding = true;
+      emitScroll();
+      return;
+    }
+
+    if (event.data.type === "INLINE_EDIT_SCROLL_STOP") {
+      scrollForwarding = false;
+      if (scrollRaf) cancelAnimationFrame(scrollRaf);
+      scrollRaf = 0;
+      return;
+    }
+
+    if (event.data.type !== "INLINE_EDIT_CAPTURE_REQUEST") return;
+
+    handleCaptureRequest(event);
+  });
+})();
+
+
+</script></body>
+</html>
