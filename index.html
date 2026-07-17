@@ -297,8 +297,10 @@ function drawTrend(rows){
       marker:{color:RED,size:5,symbol:"x",opacity:.55},name:"Аномалия"});
   }
   Plotly.react("trend",traces,{...layout("Динамика выручки: факт и план"),showlegend:true,
-    legend:{orientation:"h",y:1.15,font:{size:10}},
-    hovermode:"x unified",height:320,yaxis:{title:"Выручка, ₽"}},{displayModeBar:false});
+    title:{text:"Динамика выручки: факт и план",pad:{b:14}},
+    legend:{orientation:"h",y:-0.22,x:0.5,xanchor:"center",font:{size:10}},
+    hovermode:"x unified",height:340,margin:{t:45,b:60,l:50,r:20},
+    yaxis:{title:"Выручка, ₽"}},{displayModeBar:false});
 }
 function drawRegion(rows){
   const m={}; rows.forEach(r=>{ m[r.region]=(m[r.region]||0)+r.revenue; });
