@@ -32,6 +32,9 @@
   .kpi .v { font-size:26px; font-weight:700; }
   .kpi .d { margin-top:6px; font-size:13px; font-weight:600; }
   .up { color:#16a34a; } .down { color:#dc2626; } .na { color:#9ca3af; }
+  .kpi.test { border-style:dashed; border-color:#d1d5db; background:#fafafa; }
+  .testTag { font-size:9px; font-weight:700; color:#9a6b00; background:#fff3cd;
+             border:1px solid #ffe08a; border-radius:4px; padding:1px 5px; vertical-align:middle; }
   .chart { background:#fff; border:1px solid #eef0f3; border-radius:12px; padding:8px;
            box-shadow:0 1px 3px rgba(0,0,0,.05); margin-bottom:12px; }
   h1 { font-size:22px; margin:0; }
@@ -95,6 +98,7 @@
     <div class="chart" id="heatmap" style="height:380px;"></div>
     <div class="chart" id="topprod" style="height:380px;"></div>
     <div class="chart" id="segments" style="height:320px;"></div>
+    <div class="chart" id="channel" style="height:320px;"></div>
     <div class="insights" id="insights"></div>
   </div>
 </div>
@@ -116,15 +120,34 @@ const DATA = RAW.map(r => ({
   margin:+r.margin, is_outlier:+r.is_outlier
 }));
 DATA.sort((a,b)=>a.date-b.date);
+
+// --- ТЕСТОВЫЕ данные по заявкам (для KPI «Заявки»/«Конверсия») ---
+// В исходном CSV нет лидов/обращений — только оформленные заказы. Чтобы дашборд
+// формально показывал эти KPI, на каждый заказ детерминированно (по хэшу order_id,
+// без Math.random — числа не «плывут» между перезагрузками) домоделировано
+// правдоподобное число обращений, приведших к этому заказу; диапазон зависит от
+// канала (client_type), т.к. у розницы и B2B разная типичная конверсия. Это ЗАГЛУШКА,
+// а не измеренные данные — помечена как «тест» в интерфейсе и в файле с методологией.
+const LEADS_RANGE_BY_CHANNEL = {
+  "B2C":[3,6], "B2B-Малый":[2,4], "B2B-Средний":[2,3], "B2B-Крупный":[1,2]
+};
+function hashCode(s){ let h=0; for(let i=0;i<s.length;i++){ h=(h*31+s.charCodeAt(i))|0; } return Math.abs(h); }
+DATA.forEach(r=>{
+  const range = LEADS_RANGE_BY_CHANNEL[r.client_type] || [2,5];
+  const span = range[1]-range[0]+1;
+  r.leads_test = range[0] + (hashCode(r.order_id) % span);
+});
+
 const MIN_D = DATA[0].date, MAX_D = DATA[DATA.length-1].date;
 document.getElementById("rangeLabel").textContent =
   "Период данных: "+fmtD(MIN_D)+" — "+fmtD(MAX_D);
 
 document.getElementById("kpiNote").innerHTML =
-  "<b>О показателях:</b> все KPI и графики считаются напрямую из полей CSV (revenue, margin, order_id, quantity) без домысливания. " +
-  "Показатели «Выполнение плана» и «Конверсия» в дашборд не включены: в источнике нет план-фактовых значений выручки и данных о посещениях/лидах " +
-  "(зафиксированы только оформленные заказы) — считать их означало бы придумывать данные. Формулы всех показателей — в файле " +
-  "«Описание методов аналитики и визуализации».";
+  "<b>О показателях:</b> KPI объёма продаж, прибыли, маржинальности, заказов и среднего чека считаются напрямую из полей CSV " +
+  "(revenue, margin, order_id, quantity) без домысливания. Показатель «Выполнение плана» не включён — в источнике нет план-фактовых " +
+  "значений выручки. KPI «Заявки» и «Конверсия» помечены значком (тест): реальных данных об обращениях/лидах нет, поэтому используется " +
+  "условная заглушка (диапазон обращений на заказ зависит от канала — B2C/B2B) — только чтобы показать логику расчёта показателя, " +
+  "не как измеренное значение. Формулы всех показателей — в файле «Описание методов аналитики и визуализации».";
 
 const REGIONS = unique("region").sort();
 const CATEGORIES = unique("category").sort();
@@ -173,20 +196,25 @@ function prevWindow(from){
 }
 
 // --- KPI ---
-// Рассчитываются только показатели, обеспеченные полями исходного CSV
-// (revenue, margin, order_id). «Выполнение плана» и «Конверсия» не входят
-// в набор, т.к. в данных нет план-факта по выручке и данных о лидах/визитах.
+// Объём продаж, прибыль, маржинальность, заказы, средний чек считаются напрямую
+// из полей исходного CSV. «Заявки» и «Конверсия» — по тестовой заглушке leads_test
+// (см. комментарий у её генерации выше), т.к. реальных данных об обращениях нет.
+// «Выполнение плана» не рассчитывается — в данных нет план-факта по выручке.
 function renderKPIs(cur, prev){
   const rev=cur.reduce((s,r)=>s+r.revenue,0);
   const mar=cur.reduce((s,r)=>s+r.margin,0);
   const ord=new Set(cur.map(r=>r.order_id)).size;
   const chk= ord? rev/ord : 0;
   const marginality = rev? mar/rev*100 : null;
+  const leads=cur.reduce((s,r)=>s+r.leads_test,0);
+  const conv = leads? ord/leads*100 : null;
   const revp=prev.reduce((s,r)=>s+r.revenue,0);
   const marp=prev.reduce((s,r)=>s+r.margin,0);
   const ordp=new Set(prev.map(r=>r.order_id)).size;
   const chkp= ordp? revp/ordp : 0;
   const marginalityP = revp? marp/revp*100 : null;
+  const leadsp=prev.reduce((s,r)=>s+r.leads_test,0);
+  const convp = leadsp? ordp/leadsp*100 : null;
   const d=(c,p)=> p? (c-p)/p*100 : null;
   const card=(t,v,delta)=>{
     let ds,cls;
@@ -200,13 +228,21 @@ function renderKPIs(cur, prev){
     else { cls=deltaPP>=0?"up":"down"; ds=(deltaPP>=0?"▲ +":"▼ ")+deltaPP.toFixed(1)+" п.п. к пред. периоду"; }
     return `<div class="kpi"><div class="t">${t}</div><div class="v">${v}</div><div class="d ${cls}">${ds}</div></div>`;
   };
+  const cardTest=(t,v,delta)=>{
+    let ds,cls;
+    if(delta===null){ ds="—"; cls="na"; }
+    else { cls=delta>=0?"up":"down"; ds=(delta>=0?"▲ ":"▼ ")+delta.toFixed(1)+"% к пред. периоду"; }
+    return `<div class="kpi test"><div class="t">${t} <span class="testTag">тест</span></div><div class="v">${v}</div><div class="d ${cls}">${ds}</div></div>`;
+  };
   document.getElementById("kpis").innerHTML =
     card("Объём продаж", fmtMoney(rev), d(rev,revp)) +
     card("Прибыль (маржа)", fmtMoney(mar), d(mar,marp)) +
     cardPP("Маржинальность", marginality===null?"—":marginality.toFixed(1)+"%",
       (marginality===null||marginalityP===null)?null:marginality-marginalityP) +
     card("Заказы", fmtInt(ord), d(ord,ordp)) +
-    card("Средний чек", fmtMoney(chk), d(chk,chkp));
+    card("Средний чек", fmtMoney(chk), d(chk,chkp)) +
+    cardTest("Заявки", fmtInt(leads), d(leads,leadsp)) +
+    cardTest("Конверсия", conv===null?"—":conv.toFixed(1)+"%", d(conv,convp));
 }
 
 // --- графики ---
@@ -269,12 +305,27 @@ function drawSegments(rows){
   }],{...layout("Выручка по сегментам"),showlegend:false,
     xaxis:{tickfont:{size:11}},yaxis:{showticklabels:false},margin:{t:55,b:40,l:50,r:20},height:300},{displayModeBar:false});
 }
+// Сравнение каналов продаж: реальное поле client_type (B2C / B2B-*) как канал —
+// без синтетики, в отличие от «Заявок»/«Конверсии» выше.
+function drawChannel(rows){
+  const m={}; rows.forEach(r=>{ m[r.client_type]=(m[r.client_type]||0)+r.revenue; });
+  const order=["B2C","B2B-Малый","B2B-Средний","B2B-Крупный"];
+  const xs=order.filter(c=>m[c]!==undefined).concat(Object.keys(m).filter(c=>!order.includes(c)));
+  const ys=xs.map(c=>m[c]);
+  Plotly.react("channel",[{type:"bar",x:xs,y:ys,
+    text:ys.map(v=>fmtMoneyShort(v)),textposition:"auto",textfont:{size:10},
+    marker:{color:xs.map((_,i)=>["#2563eb","#16a34a","#f59e0b","#9333ea","#9ca3af"][i%5])}
+  }],{...layout("Выручка по каналам продаж (B2C / B2B)"),showlegend:false,
+    xaxis:{tickfont:{size:11}},yaxis:{showticklabels:false},margin:{t:55,b:40,l:50,r:20},height:300},{displayModeBar:false});
+}
 
-// --- краткие управленческие выводы (считаются из текущей выборки, ничего не додумывается) ---
+// --- краткие управленческие выводы: ровно 3 ключевых наблюдения из текущей
+// выборки, ничего не додумывается. Дополнительные разрезы (товары, сегменты,
+// каналы) — в графиках выше, чтобы не дублировать их текстом.
 function renderInsights(cur, prev){
   const el = document.getElementById("insights");
   if(!cur.length){
-    el.innerHTML = "<h4>Краткие управленческие выводы</h4><p>Нет данных за выбранный период и заданные фильтры.</p>";
+    el.innerHTML = "<h4>3 ключевых наблюдения</h4><p>Нет данных за выбранный период и заданные фильтры.</p>";
     return;
   }
   const rev = cur.reduce((s,r)=>s+r.revenue,0);
@@ -287,40 +338,34 @@ function renderInsights(cur, prev){
   const byCat={}; cur.forEach(r=>{ byCat[r.category]=(byCat[r.category]||0)+r.revenue; });
   const catEntries=Object.entries(byCat).sort((a,b)=>b[1]-a[1]);
 
-  const byProd={}; cur.forEach(r=>{ byProd[r.product_name]=(byProd[r.product_name]||0)+r.revenue; });
-  const prodEntries=Object.entries(byProd).sort((a,b)=>b[1]-a[1]);
-
-  const bySeg={}; cur.forEach(r=>{ if(r.client_segment&&r.client_segment!=="Не определено") bySeg[r.client_segment]=(bySeg[r.client_segment]||0)+r.revenue; });
-  const segEntries=Object.entries(bySeg).sort((a,b)=>b[1]-a[1]);
-
   const outliers = cur.filter(r=>r.is_outlier===1);
   const outlierRevenue = outliers.reduce((s,r)=>s+r.revenue,0);
 
-  const items=[];
-  items.push(trendPct===null
+  const trendText = trendPct===null
     ? `Выручка за период: ${fmtMoney(rev)}. Сравнение с предыдущим периодом недоступно — нет данных до начала диапазона.`
-    : `Выручка ${trendPct>=0?"выросла":"снизилась"} на ${Math.abs(trendPct).toFixed(1)}% к предыдущему периоду такой же длительности (${fmtMoney(rev)} против ${fmtMoney(revp)}).`);
+    : `Выручка ${trendPct>=0?"выросла":"снизилась"} на ${Math.abs(trendPct).toFixed(1)}% к предыдущему периоду такой же длительности (${fmtMoney(rev)} против ${fmtMoney(revp)}).`;
+
+  let regionText;
   if(regionEntries.length>1){
     const top=regionEntries[0], bottom=regionEntries[regionEntries.length-1];
-    items.push(`Лидер по выручке среди регионов — «${top[0]}» (${fmtMoney(top[1])}); наименьший вклад — «${bottom[0]}» (${fmtMoney(bottom[1])}).`);
-  } else if(regionEntries.length===1){
-    items.push(`В выборке представлен один регион — «${regionEntries[0][0]}».`);
+    regionText = `Лидер по выручке среди регионов — «${top[0]}» (${fmtMoney(top[1])}); наименьший вклад — «${bottom[0]}» (${fmtMoney(bottom[1])}).`;
+  } else {
+    regionText = `В выборке представлен один регион — «${regionEntries[0][0]}».`;
   }
-  if(catEntries.length){
-    const top=catEntries[0], share = rev? top[1]/rev*100 : 0;
-    items.push(`Основная категория по выручке — «${top[0]}»: ${share.toFixed(1)}% от общего объёма за период.`);
-  }
-  if(prodEntries.length){
-    items.push(`Товар с наибольшей выручкой — «${prodEntries[0][0]}» (${fmtMoney(prodEntries[0][1])}).`);
-  }
-  if(segEntries.length){
-    items.push(`Среди клиентских сегментов (RFM) больше всего выручки приносит сегмент «${segEntries[0][0]}».`);
-  }
-  items.push(outliers.length
-    ? `Обнаружено аномальных заказов: ${outliers.length} (совокупная выручка ${fmtMoney(outlierRevenue)}). Причины отклонений в данных не зафиксированы — требуется ручная проверка, автоматически они не исключены.`
-    : `Аномальных заказов в выбранном периоде и фильтрах не обнаружено.`);
 
-  el.innerHTML = `<h4>Краткие управленческие выводы</h4><ul>${items.map(i=>`<li>${i}</li>`).join("")}</ul>`;
+  const anomalyText = outliers.length
+    ? `Обнаружено аномальных заказов: ${outliers.length} (совокупная выручка ${fmtMoney(outlierRevenue)}). Причина отклонений в данных не зафиксирована — требуется ручная проверка, автоматически заказы не исключены.`
+    : null;
+  const categoryText = catEntries.length
+    ? `Основная категория по выручке — «${catEntries[0][0]}»: ${(rev?catEntries[0][1]/rev*100:0).toFixed(1)}% от общего объёма за период.`
+    : null;
+
+  // приоритет 3-го пункта: аномалии важнее, если они есть, иначе — категория-лидер
+  const third = anomalyText || categoryText || "Дополнительных отклонений за период не обнаружено.";
+  const items = [trendText, regionText, third];
+
+  el.innerHTML = `<h4>3 ключевых наблюдения</h4><ul>${items.map(i=>`<li>${i}</li>`).join("")}</ul>` +
+    `<p style="font-size:11.5px;color:#9ca3af;margin:8px 0 0;">Разрез по товарам, RFM-сегментам и каналам продаж — в графиках выше.</p>`;
 }
 
 // --- главный рендер ---
@@ -330,7 +375,7 @@ function render(){
   const [ps,pe]=prevWindow(from);
   const prev=filterRows(startOfDay(ps), new Date(pe.getTime()+86399000));
   renderKPIs(cur,prev);
-  drawTrend(cur); drawRegion(cur); drawHeatmap(cur); drawTop(cur); drawSegments(cur);
+  drawTrend(cur); drawRegion(cur); drawHeatmap(cur); drawTop(cur); drawSegments(cur); drawChannel(cur);
   renderInsights(cur,prev);
 }
 
