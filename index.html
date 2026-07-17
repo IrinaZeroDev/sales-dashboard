@@ -138,16 +138,31 @@ DATA.forEach(r=>{
   r.leads_test = range[0] + (hashCode(r.order_id) % span);
 });
 
+// --- ТЕСТОВЫЕ данные по плану продаж (для KPI «План»/«Выполнение плана»/«Отклонение») ---
+// В исходном CSV нет плановых показателей выручки. Заказчик подтвердил, что план-факта
+// не будет, и попросил закрыть KPI тестовой заглушкой. Модель: на каждую пару
+// (месяц, регион) детерминированно (по хэшу ключа) назначается коэффициент «факт/план»
+// в диапазоне 0.85–1.20 — т.е. план иногда перевыполняется, иногда недовыполняется, как
+// в реальности. План по заказу = revenue / коэффициент; сумма по отфильтрованным заказам
+// даёт план на любой срез (период/регион/категория/сегмент/канал) так же, как это делают
+// остальные фильтруемые KPI.
+const PLAN_FACTOR_MIN=0.85, PLAN_FACTOR_STEPS=36; // 0.85 .. 1.20 с шагом 0.01
+DATA.forEach(r=>{
+  const key = r.date.getFullYear()+"-"+r.date.getMonth()+"|"+r.region;
+  const factor = PLAN_FACTOR_MIN + (hashCode(key)%PLAN_FACTOR_STEPS)/100;
+  r.plan_test = r.revenue/factor;
+});
+
 const MIN_D = DATA[0].date, MAX_D = DATA[DATA.length-1].date;
 document.getElementById("rangeLabel").textContent =
   "Период данных: "+fmtD(MIN_D)+" — "+fmtD(MAX_D);
 
 document.getElementById("kpiNote").innerHTML =
   "<b>О показателях:</b> KPI объёма продаж, прибыли, маржинальности, заказов и среднего чека считаются напрямую из полей CSV " +
-  "(revenue, margin, order_id, quantity) без домысливания. Показатель «Выполнение плана» не включён — в источнике нет план-фактовых " +
-  "значений выручки. KPI «Заявки» и «Конверсия» помечены значком (тест): реальных данных об обращениях/лидах нет, поэтому используется " +
-  "условная заглушка (диапазон обращений на заказ зависит от канала — B2C/B2B) — только чтобы показать логику расчёта показателя, " +
-  "не как измеренное значение. Формулы всех показателей — в файле «Описание методов аналитики и визуализации».";
+  "(revenue, margin, order_id, quantity) без домысливания. KPI «План», «Выполнение плана», «Отклонение от плана», «Заявки» и " +
+  "«Конверсия» помечены значком (тест): реальных плановых показателей и данных об обращениях/лидах нет, поэтому используется " +
+  "условная заглушка (план — коэффициент факт/план по месяцу и региону, заявки — диапазон обращений на заказ по каналу) — только чтобы " +
+  "показать логику расчёта показателя, не как измеренное значение. Формулы всех показателей — в файле «Описание методов аналитики и визуализации».";
 
 const REGIONS = unique("region").sort();
 const CATEGORIES = unique("category").sort();
@@ -208,6 +223,9 @@ function renderKPIs(cur, prev){
   const marginality = rev? mar/rev*100 : null;
   const leads=cur.reduce((s,r)=>s+r.leads_test,0);
   const conv = leads? ord/leads*100 : null;
+  const plan=cur.reduce((s,r)=>s+r.plan_test,0);
+  const planPct = plan? rev/plan*100 : null;
+  const planDev = rev-plan;
   const revp=prev.reduce((s,r)=>s+r.revenue,0);
   const marp=prev.reduce((s,r)=>s+r.margin,0);
   const ordp=new Set(prev.map(r=>r.order_id)).size;
@@ -215,6 +233,8 @@ function renderKPIs(cur, prev){
   const marginalityP = revp? marp/revp*100 : null;
   const leadsp=prev.reduce((s,r)=>s+r.leads_test,0);
   const convp = leadsp? ordp/leadsp*100 : null;
+  const planp=prev.reduce((s,r)=>s+r.plan_test,0);
+  const planPctP = planp? revp/planp*100 : null;
   const d=(c,p)=> p? (c-p)/p*100 : null;
   const card=(t,v,delta)=>{
     let ds,cls;
@@ -234,6 +254,16 @@ function renderKPIs(cur, prev){
     else { cls=delta>=0?"up":"down"; ds=(delta>=0?"▲ ":"▼ ")+delta.toFixed(1)+"% к пред. периоду"; }
     return `<div class="kpi test"><div class="t">${t} <span class="testTag">тест</span></div><div class="v">${v}</div><div class="d ${cls}">${ds}</div></div>`;
   };
+  const cardTestPP=(t,v,deltaPP)=>{
+    let ds,cls;
+    if(deltaPP===null){ ds="—"; cls="na"; }
+    else { cls=deltaPP>=0?"up":"down"; ds=(deltaPP>=0?"▲ +":"▼ ")+deltaPP.toFixed(1)+" п.п. к пред. периоду"; }
+    return `<div class="kpi test"><div class="t">${t} <span class="testTag">тест</span></div><div class="v">${v}</div><div class="d ${cls}">${ds}</div></div>`;
+  };
+  const cardPlanDev=(t,v,positive)=>{
+    const cls=positive?"up":"down", arrow=positive?"▲ ":"▼ ";
+    return `<div class="kpi test"><div class="t">${t} <span class="testTag">тест</span></div><div class="v">${v}</div><div class="d ${cls}">${arrow}к плану</div></div>`;
+  };
   document.getElementById("kpis").innerHTML =
     card("Объём продаж", fmtMoney(rev), d(rev,revp)) +
     card("Прибыль (маржа)", fmtMoney(mar), d(mar,marp)) +
@@ -241,6 +271,10 @@ function renderKPIs(cur, prev){
       (marginality===null||marginalityP===null)?null:marginality-marginalityP) +
     card("Заказы", fmtInt(ord), d(ord,ordp)) +
     card("Средний чек", fmtMoney(chk), d(chk,chkp)) +
+    cardTest("План продаж", fmtMoney(plan), d(plan,planp)) +
+    cardTestPP("Выполнение плана", planPct===null?"—":planPct.toFixed(1)+"%",
+      (planPct===null||planPctP===null)?null:planPct-planPctP) +
+    cardPlanDev("Отклонение от плана", (planDev>=0?"+":"−")+fmtMoney(Math.abs(planDev)), planDev>=0) +
     cardTest("Заявки", fmtInt(leads), d(leads,leadsp)) +
     cardTest("Конверсия", conv===null?"—":conv.toFixed(1)+"%", d(conv,convp));
 }
@@ -248,18 +282,22 @@ function renderKPIs(cur, prev){
 // --- графики ---
 const layout=(title)=>({title,template:"plotly_white",margin:{t:45,b:30,l:50,r:20},font:{size:12}});
 function drawTrend(rows){
-  const m={};
-  rows.forEach(r=>{ const k=bucketOf(r.date,F.gran).getTime(); m[k]=(m[k]||0)+r.revenue; });
+  const m={}, pm={};
+  rows.forEach(r=>{ const k=bucketOf(r.date,F.gran).getTime(); m[k]=(m[k]||0)+r.revenue; pm[k]=(pm[k]||0)+r.plan_test; });
   const xs=Object.keys(m).map(Number).sort((a,b)=>a-b);
   const ys=xs.map(k=>m[k]);
+  const pys=xs.map(k=>pm[k]);
   let traces=[{x:xs.map(k=>new Date(k)),y:ys,mode:"lines+markers",line:{color:ACCENT,width:2.5},
-    marker:{size:5},fill:"tozeroy",fillcolor:"rgba(37,99,235,.08)",name:"Выручка"}];
+    marker:{size:5},fill:"tozeroy",fillcolor:"rgba(37,99,235,.08)",name:"Выручка (факт)"},
+    {x:xs.map(k=>new Date(k)),y:pys,mode:"lines",line:{color:"#9ca3af",width:2,dash:"dash"},
+    name:"План (тест)"}];
   if(F.gran==="День"){
     const out=rows.filter(r=>r.is_outlier===1);
     if(out.length) traces.push({x:out.map(r=>r.date),y:out.map(r=>r.revenue),mode:"markers",
       marker:{color:RED,size:5,symbol:"x",opacity:.55},name:"Аномалия"});
   }
-  Plotly.react("trend",traces,{...layout("Динамика выручки"),showlegend:false,
+  Plotly.react("trend",traces,{...layout("Динамика выручки: факт и план"),showlegend:true,
+    legend:{orientation:"h",y:1.15,font:{size:10}},
     hovermode:"x unified",height:320,yaxis:{title:"Выручка, ₽"}},{displayModeBar:false});
 }
 function drawRegion(rows){
