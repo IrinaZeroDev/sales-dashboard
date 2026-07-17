@@ -49,6 +49,17 @@
   .insights ul { margin:0; padding-left:18px; }
   .insights li { margin-bottom:7px; font-size:13px; line-height:1.45; color:#374151; }
   .filterHint { font-size:11px; color:#9ca3af; margin-bottom:10px; line-height:1.4; }
+  .sidebar summary { font-size:15px; font-weight:600; cursor:pointer; margin:0 0 4px; list-style:revert; }
+  @media (max-width: 860px) {
+    .wrap { flex-direction:column; align-items:stretch; padding:12px; gap:12px; }
+    .sidebar { width:100%; flex:none; }
+    .main { width:100%; }
+    h1 { font-size:19px; }
+    .chart { padding:4px; }
+  }
+  @media (max-width: 420px) {
+    .kpis { grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); }
+  }
 </style>
 </head>
 <body>
@@ -59,7 +70,8 @@
 <div class="wrap">
   <script src="data.js"></script>
   <div class="sidebar">
-    <h3>Фильтры</h3>
+    <details class="filtersBox" open>
+    <summary>Фильтры</summary>
     <div class="filterHint">Все фильтры ниже применяются одновременно к KPI-карточкам, всем графикам и блоку выводов.</div>
     <div class="field">
       <label>Период</label>
@@ -89,6 +101,7 @@
       </div>
     </div>
     <div class="field"><button class="reset" id="reset">Сбросить фильтры</button></div>
+    </details>
   </div>
   <div class="main">
     <div class="note" id="kpiNote"></div>
@@ -280,6 +293,13 @@ function renderKPIs(cur, prev){
 }
 
 // --- графики ---
+// Все Plotly.react ниже используют config {responsive:true}, поэтому Plotly сам
+// подстраивает ширину графика под контейнер при ресайзе/повороте экрана. Плюс
+// yaxis.automargin у графиков с длинными подписями (регионы/товары/тепловая
+// карта) — левое поле подбирается по факту, а не фиксированным значением,
+// которое на узком экране «съедало» бы почти всю область графика.
+const PLOT_CFG={displayModeBar:false, responsive:true};
+function isMobile(){ return window.innerWidth < 640; }
 const layout=(title)=>({title,template:"plotly_white",margin:{t:45,b:30,l:50,r:20},font:{size:12}});
 function drawTrend(rows){
   const m={}, pm={};
@@ -300,19 +320,22 @@ function drawTrend(rows){
     title:{text:"Динамика выручки: факт и план",pad:{b:14}},
     legend:{orientation:"h",y:-0.22,x:0.5,xanchor:"center",font:{size:10}},
     hovermode:"x unified",height:340,margin:{t:45,b:60,l:50,r:20},
-    yaxis:{title:"Выручка, ₽"}},{displayModeBar:false});
+    yaxis:{title:"Выручка, ₽"}},PLOT_CFG);
 }
 function drawRegion(rows){
   const m={}; rows.forEach(r=>{ m[r.region]=(m[r.region]||0)+r.revenue; });
   const items=Object.entries(m).sort((a,b)=>a[1]-b[1]);
+  const mob=isMobile();
   Plotly.react("region",[{type:"bar",orientation:"h",
     x:items.map(i=>i[1]), y:items.map(i=>i[0]),
-    text:items.map(i=>fmtMoneyShort(i[1])), textposition:"outside",
+    text:items.map(i=>fmtMoneyShort(i[1])), textposition:mob?"inside":"outside",
+    insidetextfont:{color:"#fff"},
     marker:{color:items.map(i=>i[1]),colorscale:"Blues"},
     textfont:{size:9}
   }],{...layout("Выручка по регионам"),coloraxis:{showscale:false},
     xaxis:{showticklabels:false,range:[0,Math.max(...items.map(i=>i[1]),1)*1.12]},
-    yaxis:{tickfont:{size:9}},margin:{t:45,b:30,l:210,r:20},height:340},{displayModeBar:false});
+    yaxis:{tickfont:{size:mob?8:9},automargin:true},
+    margin:{t:45,b:30,l:10,r:20},height:340},PLOT_CFG);
 }
 function drawHeatmap(rows){
   const regs=[...new Set(rows.map(r=>r.region))].sort();
@@ -320,21 +343,24 @@ function drawHeatmap(rows){
   const z=regs.map(rg=>cats.map(c=>rows.filter(r=>r.region===rg&&r.category===c).reduce((s,r)=>s+r.revenue,0)));
   Plotly.react("heatmap",[{type:"heatmap",x:cats.map(c=>CAT_SHORT[c]||c),y:regs,z:z,
     colorscale:"Blues",hovertemplate:"Регион: %{y}<br>Категория: %{x}<br>Выручка: %{z:,.0f}<extra></extra>"
-  }],{...layout("Выручка: регион × категория"),margin:{t:45,b:60,l:170,r:20},
-    xaxis:{tickangle:0,tickfont:{size:10}},yaxis:{tickfont:{size:8}},height:360},{displayModeBar:false});
+  }],{...layout("Выручка: регион × категория"),margin:{t:45,b:60,l:10,r:20},
+    xaxis:{tickangle:0,tickfont:{size:isMobile()?8:10}},
+    yaxis:{tickfont:{size:8},automargin:true},height:360},PLOT_CFG);
 }
 function drawTop(rows){
+  const mob=isMobile(), maxLen=mob?15:28;
   const m={}; rows.forEach(r=>{ const k=r.product_name; if(!m[k])m[k]={rev:0,abc:r.abc_class}; m[k].rev+=r.revenue; });
   const items=Object.entries(m).sort((a,b)=>b[1].rev-a[1].rev).slice(0,12)
-    .map(([name,v])=>({name,short:name.length<=28?name:name.slice(0,27)+"…",rev:v.rev,abc:v.abc}));
+    .map(([name,v])=>({name,short:name.length<=maxLen?name:name.slice(0,maxLen-1)+"…",rev:v.rev,abc:v.abc}));
   items.reverse();
   Plotly.react("topprod",[{type:"bar",orientation:"h",
     x:items.map(i=>i.rev), y:items.map(i=>i.short),
     marker:{color:items.map(i=>ABC[i.abc]||"#9ca3af")},
-    text:items.map(i=>fmtMoneyShort(i.rev)),textposition:"outside",textfont:{size:9}
+    text:items.map(i=>fmtMoneyShort(i.rev)),textposition:mob?"inside":"outside",
+    insidetextfont:{color:"#fff"},textfont:{size:9}
   }],{...layout("Топ-12 продуктов"),showlegend:false,
     xaxis:{showticklabels:false},yaxis:{tickfont:{size:9},automargin:true},
-    margin:{t:45,b:30,l:185,r:20},height:360},{displayModeBar:false});
+    margin:{t:45,b:30,l:10,r:20},height:360},PLOT_CFG);
 }
 function drawSegments(rows){
   const m={}; rows.forEach(r=>{ const s=r.client_segment; m[s]=(m[s]||0)+r.revenue; });
@@ -343,7 +369,7 @@ function drawSegments(rows){
     text:ys.map(v=>fmtMoneyShort(v)),textposition:"auto",textfont:{size:10},
     marker:{color:xs.map((_,i)=>["#4e79a7","#59a14f","#f28e2b","#e15759"][i%4])}
   }],{...layout("Выручка по сегментам"),showlegend:false,
-    xaxis:{tickfont:{size:11}},yaxis:{showticklabels:false},margin:{t:55,b:40,l:50,r:20},height:300},{displayModeBar:false});
+    xaxis:{tickfont:{size:11}},yaxis:{showticklabels:false},margin:{t:55,b:40,l:50,r:20},height:300},PLOT_CFG);
 }
 // Сравнение каналов продаж: реальное поле client_type (B2C / B2B-*) как канал —
 // без синтетики, в отличие от «Заявок»/«Конверсии» выше.
@@ -356,7 +382,7 @@ function drawChannel(rows){
     text:ys.map(v=>fmtMoneyShort(v)),textposition:"auto",textfont:{size:10},
     marker:{color:xs.map((_,i)=>["#2563eb","#16a34a","#f59e0b","#9333ea","#9ca3af"][i%5])}
   }],{...layout("Выручка по каналам продаж (B2C / B2B)"),showlegend:false,
-    xaxis:{tickfont:{size:11}},yaxis:{showticklabels:false},margin:{t:55,b:40,l:50,r:20},height:300},{displayModeBar:false});
+    xaxis:{tickfont:{size:isMobile()?9:11}},yaxis:{showticklabels:false},margin:{t:55,b:40,l:50,r:20},height:300},PLOT_CFG);
 }
 
 // --- краткие управленческие выводы: ровно 3 ключевых наблюдения из текущей
@@ -469,6 +495,16 @@ document.getElementById("reset").addEventListener("click",()=>{
   document.querySelector('input[name="outl"][value="yes"]').checked=true;
   F.from=addDays(MAX_D,-183); F.to=new Date(MAX_D);
   df.value=fmtISO(F.from); dt.value=fmtISO(F.to); render();
+});
+
+// Plotly {responsive:true} сам подгоняет ширину графиков под контейнер, но
+// mobile-специфичные решения (обрезка длинных подписей, текст внутри/снаружи
+// столбцов) считаются один раз при отрисовке — при повороте экрана/переходе
+// через мобильный breakpoint пересчитываем их полным render().
+let resizeTimer;
+window.addEventListener("resize", ()=>{
+  clearTimeout(resizeTimer);
+  resizeTimer=setTimeout(render, 200);
 });
 
 render();
